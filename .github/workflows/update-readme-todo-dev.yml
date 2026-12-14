@@ -1,0 +1,122 @@
+name: update-readme-todo-dev
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  update-readme:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout dev
+        uses: actions/checkout@v4
+        with:
+          ref: dev
+          fetch-depth: 0
+          token: ${{ secrets.GITHUB_TOKEN }}
+
+      - name: Apply TODO list updates
+        shell: bash
+        run: |
+          python3 - <<'PY'
+          import hashlib
+          import re
+          from pathlib import Path
+
+          path = Path('README.md')
+          text = path.read_text(encoding='utf-8')
+          lines = text.splitlines(keepends=True)
+
+          title = '### 📝 Complete TODO List'
+          title_idx = next(i for i, line in enumerate(lines) if line.strip() == title)
+          end_idx = next(i for i in range(title_idx + 1, len(lines)) if lines[i].startswith('## '))
+
+          item_re = re.compile(r'^(- \[ \] \*\*)(?P<path>[^*:]+):(?P<line>\d+)(\*\* - )(?P<desc>.*)$')
+
+          remove = {
+              ('luffy/deepscaler/utils.py', 45),
+              ('luffy/deepscaler/utils.py', 46),
+              ('luffy/deepscaler/utils.py', 47),
+              ('luffy/deepscaler/utils.py', 48),
+              ('luffy/deepscaler/utils.py', 49),
+              ('luffy/verl/verl/protocol.py', 114),
+              ('luffy/verl/verl/protocol.py', 115),
+              ('luffy/verl/verl/protocol.py', 116),
+              ('luffy/verl/verl/protocol.py', 131),
+              ('luffy/verl/verl/protocol.py', 132),
+              ('luffy/verl/verl/protocol.py', 134),
+          }
+
+          update = {
+              ('luffy/deepscaler/utils.py', 50): 45,
+              ('luffy/deepscaler/utils.py', 51): 46,
+              ('luffy/deepscaler/utils.py', 52): 47,
+              ('luffy/deepscaler/utils.py', 88): 107,
+              ('luffy/deepscaler/utils.py', 89): 108,
+              ('luffy/deepscaler/utils.py', 90): 109,
+              ('luffy/deepscaler/utils.py', 91): 110,
+              ('luffy/deepscaler/utils.py', 92): 111,
+              ('luffy/deepscaler/utils.py', 93): 112,
+              ('luffy/deepscaler/utils.py', 94): 113,
+              ('luffy/deepscaler/utils.py', 95): 114,
+              ('luffy/verl/verl/protocol.py', 117): 114,
+              ('luffy/verl/verl/protocol.py', 118): 115,
+              ('luffy/verl/verl/protocol.py', 133): 136,
+              ('luffy/verl/verl/protocol.py', 135): 137,
+              ('luffy/verl/verl/protocol.py', 156): 169,
+              ('luffy/verl/verl/protocol.py', 252): 265,
+              ('luffy/verl/verl/protocol.py', 338): 351,
+          }
+
+          used_remove = set()
+          used_update = set()
+          new_lines = lines[:]
+
+          for i in range(title_idx + 1, end_idx):
+              match = item_re.match(lines[i].rstrip('\n'))
+              if not match:
+                  continue
+
+              key = (match.group('path'), int(match.group('line')))
+              if key in remove:
+                  used_remove.add(key)
+                  new_lines[i] = None
+                  continue
+
+              if key in update:
+                  used_update.add(key)
+                  new_line = update[key]
+                  lines[i] = lines[i][:match.start('line')] + str(new_line) + lines[i][match.end('line'):]
+                  new_lines[i] = lines[i]
+
+          assert used_remove == remove, f'missing removals: {remove - used_remove}'
+          assert used_update == set(update), f'missing updates: {set(update) - used_update}'
+
+          output = ''.join(line for line in new_lines if line is not None)
+          parsed = []
+          for line in output.splitlines():
+              match = item_re.match(line)
+              if match:
+                  parsed.append((match.group('path'), int(match.group('line'))))
+
+          assert parsed == sorted(parsed), 'TODO entries are not sorted'
+          assert len(parsed) == 215, f'expected 215 TODO entries, got {len(parsed)}'
+          assert output.count(title) == 1, 'section title count changed'
+
+          path.write_text(output, encoding='utf-8')
+          blob_sha = hashlib.sha1(b'blob ' + str(len(output.encode('utf-8'))).encode() + b'\0' + output.encode('utf-8')).hexdigest()
+          print(f'Updated README.md: {len(parsed)} TODO entries, {len(output.encode("utf-8"))} bytes, blob {blob_sha}')
+          print('Removed:', len(remove), 'Updated line numbers:', len(update))
+          PY
+
+      - name: Commit and push to dev
+        shell: bash
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add README.md
+          git diff --cached --stat
+          git commit -m "Update complete TODO list after dev implementation"
+          git push origin HEAD:dev
